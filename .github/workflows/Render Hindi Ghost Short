@@ -1,0 +1,101 @@
+on:
+  workflow_dispatch:
+    inputs:
+      with_voice:
+        description: 'Generate ElevenLabs voice + captions (requires ELEVENLABS_API_KEY secret)'
+        type: boolean
+        default: false
+      target_duration:
+        description: 'Target duration in seconds (for fit.py)'
+        type: string
+        default: '40'
+
+jobs:
+  render:
+    name: Render 1080x1920 Hindi Ghost Short
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: engine/package-lock.json
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            python3 \
+            python3-pip \
+            python3-venv \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2 \
+            libpango-1.0-0 \
+            libcairo2 \
+            libatspi2.0-0 \
+            fonts-liberation \
+            fonts-noto-color-emoji \
+            fonts-dejavu-core \
+            ca-certificates
+          sudo rm -rf /var/lib/apt/lists/*
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip --break-system-packages
+          python3 -m pip install pillow --break-system-packages
+
+      - name: Clone claude-3d-animated-shorts skill
+        run: |
+          git clone --depth 1 https://github.com/thuann-vn/claude-3d-animated-shorts /tmp/claude-3d-animated-shorts
+          cd /tmp/claude-3d-animated-shorts
+          bash scripts/fetch-assets.sh
+
+      - name: Prepare engine directory
+        run: |
+          cp -r /tmp/claude-3d-animated-shorts/engine .
+          mkdir -p engine/film
+          cp film/ph_lines.json engine/film/ph_lines.json
+          cp film/ph_words.json engine/film/ph_words.json
+
+      - name: Install npm dependencies
+        working-directory: ./engine
+        run: npm ci
+
+      - name: Install Puppeteer Chrome
+        working-directory: ./engine
+        run: |
+          npx puppeteer browsers install chrome@stable
+          CHROME_PATH=$(find ~/.cache/puppeteer/chrome -name "chrome" -type f 2>/dev/null | head -1)
+          echo "CHROME_PATH=$CHROME_PATH" >> $GITHUB_ENV
+          echo "Chrome found at: $CHROME_PATH"
+
+      - name: Render video
+        working-directory: ./engine
+        env:
+          CHROME: ${{ env.CHROME_PATH }}
+          STYLE: ph
+          PAGE: index.html
+          LOOK: c
+          XQ: ""
+        run: |
+          echo "
